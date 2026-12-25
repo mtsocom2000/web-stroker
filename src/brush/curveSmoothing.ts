@@ -38,69 +38,66 @@ export function smoothStrokeCatmullRom(
   options: Partial<SmoothOptions> = {}
 ): Point[] {
   const opts = { ...DEFAULT_OPTIONS, ...options };
-  const { tension, segmentCount } = opts;
+  const { tension = 0.5, segmentCount = 10, enableDistanceFilter, distanceThreshold = 4 } = opts;
 
-  // 点数太少，无法平滑
   if (points.length < 4) {
     return points;
   }
 
+  // Filter overly dense points so hand-drawn mouse jitter doesn't create tiny loops/bumps
+  let workingPoints = points;
+  if (enableDistanceFilter && distanceThreshold > 0) {
+    const filtered: Point[] = [points[0]];
+    for (let i = 1; i < points.length - 1; i++) {
+      const prev = filtered[filtered.length - 1];
+      if (Math.hypot(points[i].x - prev.x, points[i].y - prev.y) >= distanceThreshold) {
+        filtered.push(points[i]);
+      }
+    }
+    filtered.push(points[points.length - 1]);
+    if (filtered.length >= 4) {
+      workingPoints = filtered;
+    }
+  }
+
   const smoothed: Point[] = [];
 
-  // 添加起始控制点（镜像第二个点到起点）
+  // Mirror start and end control points
   const startControl: Point = {
-    x: points[0].x - (points[1].x - points[0].x),
-    y: points[0].y - (points[1].y - points[0].y),
+    x: workingPoints[0].x - (workingPoints[1].x - workingPoints[0].x),
+    y: workingPoints[0].y - (workingPoints[1].y - workingPoints[0].y),
   };
 
-  // 添加结束控制点（镜像倒数第二个点到终点）
+  const last = workingPoints.length - 1;
   const endControl: Point = {
-    x: points[points.length - 1].x +
-      (points[points.length - 1].x - points[points.length - 2].x),
-    y: points[points.length - 1].y +
-      (points[points.length - 1].y - points[points.length - 2].y),
+    x: workingPoints[last].x + (workingPoints[last].x - workingPoints[last - 1].x),
+    y: workingPoints[last].y + (workingPoints[last].y - workingPoints[last - 1].y),
   };
 
-  // 构建控制点数组（包含镜像控制点）
-  const controlPoints: Point[] = [startControl, ...points, endControl];
+  const controlPoints: Point[] = [startControl, ...workingPoints, endControl];
 
-  // Catmull-Rom 插值
-  for (let i = 0; i < points.length - 1; i++) {
+  for (let i = 0; i < workingPoints.length - 1; i++) {
     const p0 = controlPoints[i];
     const p1 = controlPoints[i + 1];
     const p2 = controlPoints[i + 2];
     const p3 = controlPoints[i + 3];
 
-    // 在 p1 和 p2 之间插值
-    for (let step = 0; step < segmentCount!; step++) {
-      const t = step / segmentCount!;
-      const point = catmullRomInterpolate(p0, p1, p2, p3, t, tension!);
+    for (let step = 0; step < segmentCount; step++) {
+      const t = step / segmentCount;
+      const point = catmullRomInterpolate(p0, p1, p2, p3, t, tension);
       smoothed.push(point);
     }
   }
 
-  // 添加最后一个点
-  smoothed.push(points[points.length - 1]);
+  smoothed.push(workingPoints[last]);
 
   return smoothed;
 }
 
 /**
- * Catmull-Rom 插值计算
- *
- * 公式：
- * P(t) = 0.5 * [(2*P1) +
- *              (-P0+P2)*t +
- *              (2*P0-5*P1+4*P2-P3)*t² +
- *              (-P0+3*P1-3*P2+P3)*t³]
- *
- * @param p0 前一个控制点
- * @param p1 当前起点
- * @param p2 当前终点
- * @param p3 后一个控制点
- * @param t 插值参数 0-1
- * @param tension 张力系数
- * @returns 插值点
+ * Standard Cardinal / Catmull-Rom spline interpolation.
+ * Basis functions always sum identically to 1 for any tension tau in [0, 1]
+ * (tau = 0.5 is standard Catmull-Rom, tau = 0 is linear).
  */
 function catmullRomInterpolate(
   p0: Point,
@@ -112,27 +109,12 @@ function catmullRomInterpolate(
 ): Point {
   const t2 = t * t;
   const t3 = t2 * t;
+  const tau = tension;
 
-  // Catmull-Rom 基函数（带张力调整）
-  // 张力影响：tension=0 是标准 Catmull-Rom，tension=1 接近线性
-  const tt = tension * 0.5;
-
-  const b0 = tt * (-t + 2 * t2 - t3);
-  const b1 = 1 + tt * (t - 3 * t2 + 2 * t3) + (1 - tension) * (-2 * t2 + t3);
-  const b2 = tt * (-t + 3 * t2 - 2 * t3) + (1 - tension) * (t2);
-  const b3 = tt * (t2 - t3);
-
-  // 标准 Catmull-Rom（tension=0.5 时）
-  const c0 = -0.5 * t + t2 - 0.5 * t3;
-  const c1 = 1 - 1.5 * t2 + 0.5 * t3;
-  const c2 = 0.5 * t + t2 - 0.5 * t3;
-  const c3 = -0.5 * t2 + 0.5 * t3;
-
-  // 根据张力混合
-  const f0 = tension === 0.5 ? c0 : b0;
-  const f1 = tension === 0.5 ? c1 : b1;
-  const f2 = tension === 0.5 ? c2 : b2;
-  const f3 = tension === 0.5 ? c3 : b3;
+  const f0 = tau * (-t + 2 * t2 - t3);
+  const f1 = 1 + (tau - 3) * t2 + (2 - tau) * t3;
+  const f2 = tau * t + (3 - 2 * tau) * t2 + (tau - 2) * t3;
+  const f3 = tau * (-t2 + t3);
 
   return {
     x: f0 * p0.x + f1 * p1.x + f2 * p2.x + f3 * p3.x,

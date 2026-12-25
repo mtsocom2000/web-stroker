@@ -168,52 +168,52 @@ export function fitCircleTaubin(points: Point[]): CircleFitResult | null {
   if (points.length < 3) return null;
 
   const n = points.length;
-  let sumX = 0, sumY = 0, sumX2 = 0, sumY2 = 0, sumX3 = 0, sumY3 = 0, sumXY = 0, sumX2Y = 0, sumXY2 = 0;
-
+  let mx = 0;
+  let my = 0;
   for (const p of points) {
-    const x = p.x;
-    const y = p.y;
-    const x2 = x * x;
-    const y2 = y * y;
-    sumX += x;
-    sumY += y;
-    sumX2 += x2;
-    sumY2 += y2;
-    sumX3 += x2 * x;
-    sumY3 += y2 * y;
-    sumXY += x * y;
-    sumX2Y += x2 * y;
-    sumXY2 += x * y2;
+    mx += p.x;
+    my += p.y;
+  }
+  mx /= n;
+  my /= n;
+
+  let Suu = 0, Svv = 0, Suv = 0, Suuu = 0, Svvv = 0, Suvv = 0, Suuv = 0;
+  for (const p of points) {
+    const u = p.x - mx;
+    const v = p.y - my;
+    const uu = u * u;
+    const vv = v * v;
+    Suu += uu;
+    Svv += vv;
+    Suv += u * v;
+    Suuu += uu * u;
+    Svvv += vv * v;
+    Suvv += u * vv;
+    Suuv += uu * v;
   }
 
-  const Mxx = sumX2 - sumX * sumX / n;
-  const Myy = sumY2 - sumY * sumY / n;
-  const Mxy = sumXY - sumX * sumY / n;
-  const Mxz = (sumX3 + sumXY2 - (sumX2 + sumY2) * sumX / n) / 2;
-  const Myz = (sumY3 + sumX2Y - (sumX2 + sumY2) * sumY / n) / 2;
+  const denominator = Suu * Svv - Suv * Suv;
+  if (Math.abs(denominator) <= 1e-12 * Suu * Svv || Math.abs(denominator) < 1e-12) return null;
 
-  const denominator = Mxx * Myy - Mxy * Mxy;
-  if (Math.abs(denominator) < 1e-10) return null;
+  const pVal = 0.5 * (Suuu + Suvv);
+  const qVal = 0.5 * (Svvv + Suuv);
 
-  const cx = (Myz * Mxy - Mxz * Myy) / denominator;
-  const cy = (Mxz * Mxy - Myz * Mxx) / denominator;
+  const a = (pVal * Svv - Suv * qVal) / denominator;
+  const b = (Suu * qVal - Suv * pVal) / denominator;
 
-  let sumRadius = 0;
+  const cx = mx + a;
+  const cy = my + b;
+  const rSq = a * a + b * b + (Suu + Svv) / n;
+  if (rSq <= 0) return null;
+
+  const radius = Math.sqrt(rSq);
   const residuals: number[] = [];
+  let totalError = 0;
 
   for (const p of points) {
-    const dx = p.x - cx;
-    const dy = p.y - cy;
-    const radius = Math.sqrt(dx * dx + dy * dy);
-    sumRadius += radius;
-    residuals.push(radius);
-  }
-
-  const radius = sumRadius / n;
-
-  let totalError = 0;
-  for (let i = 0; i < n; i++) {
-    const error = residuals[i] - radius;
+    const dist = Math.hypot(p.x - cx, p.y - cy);
+    residuals.push(dist);
+    const error = dist - radius;
     totalError += error * error;
   }
 

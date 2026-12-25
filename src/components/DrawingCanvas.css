@@ -1,12 +1,10 @@
-.canvas-container {
-  width: 100%;
-  height: calc(100vh - 60px);
-  cursor: crosshair;
+.drawing-canvas-container {
   position: relative;
   overflow: hidden;
+  cursor: crosshair;
 }
 
-.canvas-container.panning {
+.drawing-canvas-container.panning {
   cursor: grabbing;
 }
 

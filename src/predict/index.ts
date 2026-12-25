@@ -169,3 +169,11 @@ export type { PointDensity } from './pointDensity';
 export type { CornerDetectionResult, CornerFeatures } from './cornerDetection';
 export type { ShapeClassification, ShapeType } from './shapeClassifier';
 export type { ImprovedClassification, ImprovedShapeType, ShapeScore } from './improvedClassifier';
+export {
+  fitCircleKasa,
+  generateFittedCirclePoints,
+  generateFittedArcPoints,
+  resampleByArcLengthUniform,
+  type CircleFitOptions,
+  type KasaCircleFitResult,
+} from './circleFit';

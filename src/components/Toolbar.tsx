@@ -210,31 +210,6 @@ export const Toolbar: React.FC = () => {
 
   return (
     <div className="toolbar">
-      <div className="toolbar-group">
-        <button
-          className={`toolbar-btn ${store.digitalMode === 'select' ? 'toolbar-btn-active' : ''}`}
-          onClick={() => {
-            store.setDigitalMode('select');
-          }}
-          title="Select mode (V)"
-        >
-          Select
-        </button>
-        <button
-          className={`toolbar-btn ${store.digitalMode === 'draw' ? 'toolbar-btn-active' : ''}`}
-          onClick={() => {
-            if (store.toolCategory === 'digital') {
-              store.setDigitalMode('draw');
-            }
-          }}
-          title="Draw mode (D)"
-        >
-          Draw
-        </button>
-      </div>
-
-      <div className="toolbar-divider" />
-
       <div className="toolbar-group drawing-mode-group">
         <span className="mode-label">Brush:</span>
         <div className="mode-buttons">
@@ -300,29 +275,6 @@ export const Toolbar: React.FC = () => {
       >
         Load
       </button>
-
-      <div className="toolbar-divider" />
-
-      {/* Renderer Toggle - Phase 1: Feature flag for testing */}
-      <div className="toolbar-group">
-        <span className="mode-label">Renderer:</span>
-        <div className="mode-buttons">
-          <button
-            className={`mode-btn ${store.renderer === 'canvas2d' ? 'active' : ''}`}
-            onClick={() => store.setRenderer('canvas2d')}
-            title="Use Canvas 2D renderer (default)"
-          >
-            2D Canvas
-          </button>
-          <button
-            className={`mode-btn ${store.renderer === 'threejs' ? 'active' : ''}`}
-            onClick={() => store.setRenderer('threejs')}
-            title="Use Three.js renderer (experimental, better performance)"
-          >
-            Three.js
-          </button>
-        </div>
-      </div>
 
       {/* Replay Controls - always show when data is loaded */}
       {showReplayControls && (
@@ -497,7 +449,7 @@ export const Toolbar: React.FC = () => {
       </button>
 
       <div className="toolbar-info">
-        Mode: <span>{store.digitalMode === 'select' ? 'Select' : 'Draw'}</span> | Zoom: <span>{(store.zoom * 100).toFixed(0)}%</span> | Strokes: <span>{store.strokes.length}</span>
+        Tool: <span>{store.artisticTool}</span> | Zoom: <span>{(store.zoom * 100).toFixed(0)}%</span> | Strokes: <span>{store.strokes.length}</span>
       </div>
 
       <input

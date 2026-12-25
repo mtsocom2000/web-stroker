@@ -1,6 +1,11 @@
 import type { Point } from '../types';
 import type { ShapeFeatures } from './shapeAnalysis';
 import { computeLineDeviation } from './shapeAnalysis';
+import {
+  fitCircleKasa,
+  generateFittedCirclePoints,
+  generateFittedArcPoints,
+} from './circleFit';
 
 export type ImprovedShapeType =
   | 'line'
@@ -597,37 +602,62 @@ function scoreSquareImproved(_points: Point[], features: ShapeFeatures): ShapeSc
   };
 }
 
-function scoreCircleImproved(_points: Point[], features: ShapeFeatures): ShapeScore {
+function scoreCircleImproved(points: Point[], features: ShapeFeatures): ShapeScore {
   let score = 0;
   const reasons: string[] = [];
-  
-  if (!features.isClosed) {
-    return { type: 'circle', score: 0, confidence: 0, reason: '非封闭图形' };
-  }
-  
-  // 3+ corners typically means polygon, but check if they might be false corners on a circle
-  if (features.corners.length >= 4) {
-    return { type: 'circle', score: 0, confidence: 0, reason: '多边形特征明显' };
-  }
-  
-  // For 3 corners: check if they're valid triangle corners or false corners on a circle
+
+  // Check if corners genuinely form a triangle or rectangle/polygon (not mouse jitter on a circle)
   if (features.corners.length === 3) {
     const angles = features.corners.map(c => c.angle * 180 / Math.PI);
     const angleSum = angles.reduce((a, b) => a + b, 0);
     const minAngle = Math.min(...angles);
     const maxAngle = Math.max(...angles);
     const smallAngles = angles.filter(a => a < 45).length;
-    
-    // Valid triangle: sum ~180°, at most 1 small angle, reasonable range
-    const isValidTriangle = angleSum >= 160 && angleSum <= 200 && 
-                           minAngle >= 25 && maxAngle <= 150 && 
+
+    const isValidTriangle = angleSum >= 160 && angleSum <= 200 &&
+                           minAngle >= 25 && maxAngle <= 150 &&
                            smallAngles <= 1;
-    
+
     if (isValidTriangle) {
-      // This is a real triangle, not a circle
       return { type: 'circle', score: 0, confidence: 0, reason: '三角形特征明显' };
     }
-    // Otherwise: might be false corners on a circle, continue with reduced score
+  }
+
+  // Reject genuine 4-corner rectangles/squares (2+ right angles)
+  const rightAngleCount = features.corners.filter(c => {
+    const angleDeg = c.angle * 180 / Math.PI;
+    return Math.abs(angleDeg - 90) < 25;
+  }).length;
+  if (features.corners.length >= 4 && rightAngleCount >= 2) {
+    return { type: 'circle', score: 0, confidence: 0, reason: '矩形/多边形特征明显' };
+  }
+
+  // Centered Kåsa + Gauss-Newton geometric circle fit with angular coverage check.
+  // Runs even if noisy raw mouse points triggered false corners.
+  const kasaFit = fitCircleKasa(points, { maxCircleRmsRatio: 0.14 });
+  if (kasaFit && kasaFit.isCircle) {
+    // Score smoothly by normalized RMS error and angular span
+    const rmsQuality = Math.max(0, 1 - kasaFit.normalizedRms / 0.18);
+    const spanRatio = Math.min(1, kasaFit.angularSpan / (2 * Math.PI));
+    const fitScore = Math.min(0.98, 0.62 + 0.24 * rmsQuality + 0.14 * spanRatio);
+    // Only apply a mild penalty if there are many sharp corners (likely a true polygon)
+    const sharpCorners = features.corners.filter(c => (c.angle * 180 / Math.PI) < 120).length;
+    const cornerPenalty = sharpCorners >= 4 ? 0.20 : sharpCorners === 3 ? 0.10 : 0;
+    const finalScore = Math.max(0, fitScore - cornerPenalty);
+    return {
+      type: 'circle',
+      score: finalScore,
+      confidence: finalScore,
+      reason: `Kåsa圆拟合(RMS/r=${kasaFit.normalizedRms.toFixed(3)}, 覆盖=${Math.round(kasaFit.angularSpan * 180 / Math.PI)}°)`,
+    };
+  }
+
+  if (features.corners.length >= 4) {
+    return { type: 'circle', score: 0, confidence: 0, reason: '多边形特征明显' };
+  }
+
+  if (!features.isClosed) {
+    return { type: 'circle', score: 0, confidence: 0, reason: '非封闭图形' };
   }
   
   if (features.corners.length === 0) {
@@ -717,22 +747,42 @@ function scoreEllipseImproved(_points: Point[], features: ShapeFeatures): ShapeS
   };
 }
 
-function scoreArcImproved(_points: Point[], features: ShapeFeatures): ShapeScore {
+function scoreArcImproved(points: Point[], features: ShapeFeatures): ShapeScore {
   let score = 0;
   const reasons: string[] = [];
-  
+
   if (features.isClosed && features.closedDistance < features.bbox.width * 0.08) {
     return { type: 'arc', score: 0, confidence: 0, reason: '完全封闭的可能是圆' };
   }
-  
+
+  if (features.corners.length > 1) {
+    return { type: 'arc', score: 0, confidence: 0, reason: '多顶点不可能是圆弧' };
+  }
+
+  // Check geometric arc fit via Kåsa + Gauss-Newton
+  const kasaFit = fitCircleKasa(points);
+  if (kasaFit && kasaFit.isArc) {
+    const diagonal = Math.hypot(features.bbox.width, features.bbox.height);
+    const isNearlyStraight =
+      diagonal > 0 && features.pathLength / diagonal < 1.03 && kasaFit.angularSpan < Math.PI / 3;
+    if (!isNearlyStraight) {
+      const rmsQuality = Math.max(0, 1 - kasaFit.normalizedRms / 0.14);
+      const fitScore = Math.min(0.92, 0.58 + 0.34 * rmsQuality);
+      return {
+        type: 'arc',
+        score: fitScore,
+        confidence: fitScore * 0.9,
+        reason: `Kåsa圆弧拟合(RMS/r=${kasaFit.normalizedRms.toFixed(3)}, 覆盖=${Math.round(kasaFit.angularSpan * 180 / Math.PI)}°)`,
+      };
+    }
+  }
+
   if (features.corners.length === 0) {
     score += 0.2;
     reasons.push('无顶点');
   } else if (features.corners.length === 1) {
     score += 0.1;
     reasons.push('单个顶点');
-  } else {
-    return { type: 'arc', score: 0, confidence: 0, reason: '多顶点不可能是圆弧' };
   }
   
   const curvatureVariance = computeCurvatureVarianceImproved(features);
@@ -963,11 +1013,16 @@ function generateShapePointsImproved(
       return originalPoints;
     }
     
-    case 'circle':
+    case 'circle': {
+      const fit = fitCircleKasa(originalPoints);
+      if (fit) {
+        return generateFittedCirclePoints(fit.center, fit.radius);
+      }
       return generateCirclePointsImproved(
         { x: bbox.cx, y: bbox.cy },
         (bbox.width + bbox.height) / 4
       );
+    }
     
     case 'ellipse':
       return generateEllipsePointsImproved(
@@ -1014,6 +1069,11 @@ function generateEllipsePointsImproved(
 }
 
 function generateArcPointsImproved(points: Point[], features: ShapeFeatures): Point[] {
+  const kasaFit = fitCircleKasa(points);
+  if (kasaFit) {
+    return generateFittedArcPoints(points, kasaFit.center, kasaFit.radius);
+  }
+
   if (features.avgCurvature < 0.05) {
     return [points[0], points[points.length - 1]];
   }

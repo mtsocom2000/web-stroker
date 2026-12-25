@@ -10,9 +10,7 @@ function App() {
   const store = useDrawingStore();
 
   useEffect(() => {
-    // Keyboard shortcuts
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Ignore if typing in an input
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
@@ -25,19 +23,8 @@ function App() {
         store.redo();
       } else if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
-      } else if (e.key === 'v' || e.key === 'V') {
-        store.setDigitalMode('select');
-      } else if (e.key === 'd' || e.key === 'D') {
-        store.setDigitalMode('draw');
-      } else if (e.key === 'm' || e.key === 'M') {
-        store.setToolCategory('measure');
       } else if (e.key === 'Escape') {
         store.clearSelection();
-        if (store.toolCategory === 'measure') {
-          store.clearCurrentMeasurement();
-        } else if (store.toolCategory === 'digital' && store.digitalMode === 'draw') {
-          store.incrementClearCounter();
-        }
       }
     };
 
